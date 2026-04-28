@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JOJO 替身覺醒模擬器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #1a1a1a;
+            color: #ffffff;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        .jojo-gradient {
+            background: linear-gradient(45deg, #6d28d9, #db2777, #f59e0b);
+        }
+
+        .arrow-container {
+            perspective: 1000px;
+        }
+
+        /* 擴大點擊判定範圍並強化動畫 */
+        .arrow-wrapper {
+            position: relative;
+            cursor: pointer;
+            padding: 20px;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .arrow-wrapper:hover {
+            transform: scale(1.1);
+        }
+
+        .arrow-wrapper:active {
+            transform: scale(0.9) translateY(10px);
+        }
+
+        .arrow-icon {
+            filter: drop-shadow(0 0 15px rgba(245, 158, 11, 0.6));
+            pointer-events: none; /* 讓容器處理點擊 */
+        }
+
+        .men-character {
+            position: absolute;
+            font-size: 4rem;
+            opacity: 0;
+            pointer-events: none;
+            font-weight: 900;
+            color: #db2777;
+            text-shadow: 2px 2px #000;
+            z-index: 20;
+        }
+
+        @keyframes float-up {
+            0% { transform: translateY(0) scale(0.5) rotate(0deg); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: translateY(-150px) scale(1.5) rotate(20deg); opacity: 0; }
+        }
+
+        .death-screen {
+            background-color: #000;
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            animation: fadeIn 0.5s forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .stat-canvas {
+            max-width: 100%;
+            height: auto;
+        }
+
+        .stand-card {
+            animation: slideIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes slideIn {
+            from { transform: scale(0.8); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        /* 點擊時的閃光效果 */
+        .flash {
+            position: fixed;
+            inset: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 200;
+        }
+        .flash-active {
+            animation: flashAnim 0.3s ease-out;
+        }
+        @keyframes flashAnim {
+            0% { opacity: 0.8; }
+            100% { opacity: 0; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div id="flash-overlay" class="flash"></div>
+
+    <!-- 標題 UI -->
+    <div id="main-ui" class="text-center space-y-8 max-w-2xl w-full transition-all duration-500">
+        <h1 class="text-5xl md:text-7xl font-black italic tracking-tighter jojo-gradient bg-clip-text text-transparent">
+            STAND AWAKENING
+        </h1>
+        <p class="text-gray-400 text-lg">命運的齒輪開始轉動... 你準備好了嗎？</p>
+
+        <!-- 箭矢容器 -->
+        <div class="arrow-container relative py-12 flex justify-center">
+            <div id="arrow-trigger" class="arrow-wrapper">
+                <div class="arrow-icon">
+                    <svg width="120" height="200" viewBox="0 0 100 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M50 10L10 60H35V150H65V60H90L50 10Z" fill="#D4AF37" stroke="#8B4513" stroke-width="2"/>
+                        <path d="M50 20L25 50H45V140H55V50H75L50 20Z" fill="#FFD700"/>
+                        <circle cx="50" cy="40" r="5" fill="#8B4513"/>
+                    </svg>
+                </div>
+                <div id="effect-layer" class="absolute inset-0 pointer-events-none"></div>
+            </div>
+        </div>
+
+        <p class="animate-pulse text-yellow-500 font-bold text-xl">點擊箭頭 接受試煉</p>
+    </div>
+
+    <!-- 死亡畫面 -->
+    <div id="death-screen" class="death-screen hidden">
+        <div class="text-center px-4">
+            <h2 class="text-7xl md:text-9xl font-black text-red-600 mb-6 italic">RETIRED</h2>
+            <p class="text-xl md:text-2xl text-white mb-8">你的精神力被「箭」徹底粉碎了...</p>
+            <button onclick="resetApp()" class="px-8 py-3 border-2 border-red-600 text-red-600 font-bold hover:bg-red-600 hover:text-white transition-all uppercase tracking-widest">
+                再次挑戰命運
+            </button>
+        </div>
+    </div>
+
+    <!-- 替身結果畫面 -->
+    <div id="result-screen" class="hidden fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4 overflow-y-auto">
+        <div class="stand-card bg-zinc-900 border-4 border-yellow-500 p-6 md:p-10 rounded-2xl max-w-5xl w-full flex flex-col md:flex-row gap-10">
+            <!-- 左側：資訊 -->
+            <div class="flex-1 space-y-8">
+                <div>
+                    <h3 class="text-xs text-yellow-500 uppercase tracking-[0.3em] font-bold mb-2">Stand Name</h3>
+                    <h2 id="stand-name" class="text-4xl md:text-6xl font-black text-white italic leading-none">---</h2>
+                </div>
+                <div class="h-px bg-zinc-800 w-full"></div>
+                <div>
+                    <h3 class="text-xs text-yellow-500 uppercase tracking-[0.3em] font-bold mb-3">Ability</h3>
+                    <p id="stand-ability" class="text-gray-300 text-lg md:text-xl leading-relaxed italic">---</p>
+                </div>
+                <div class="pt-6">
+                    <button onclick="resetApp()" class="w-full py-4 jojo-gradient rounded-lg font-black text-lg shadow-lg hover:brightness-110 transition-all uppercase">
+                        回歸現實
+                    </button>
+                </div>
+            </div>
+            
+            <!-- 右側：六角圖 -->
+            <div class="flex-1 flex flex-col items-center justify-center bg-zinc-800/50 rounded-xl p-6 border border-white/5">
+                <canvas id="radarChart" width="400" height="400" class="stat-canvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const stands = [
+            { name: "恆星之淚 (Star Tears)", ability: "能將觸碰到的液體凝固成硬度超越鑽石的結晶，並能自由操控這些結晶的形狀。" },
+            { name: "午夜電台 (Midnight Radio)", ability: "可以竊聽半徑500公尺內所有人的心聲，並將特定資訊「廣播」到他人潛意識中。" },
+            { name: "虛空步道 (Void Walk)", ability: "在任何平面上製造出短暫的空間裂縫，讓本體在牆壁或地面內部穿行。" },
+            { name: "黃金齒輪 (Golden Gear)", ability: "能讓觸碰到的機械運作速度加快或減慢100倍，甚至能讓機械產生自我意識。" },
+            { name: "餘燼交響曲 (Ember Symphony)", ability: "將聲音轉化為熱能。周遭環境越吵雜，產生的火焰威力就越強大。" },
+            { name: "幻影紋身 (Phantom Tattoo)", ability: "能潛入他人的影子中，並透過攻擊對方的影子來對本體造成真實傷害。" },
+            { name: "深海節奏 (Deep Sea Rhythm)", ability: "改變局部區域的重力，使其如同深海高壓環境，限制敵人的行動能力。" },
+            { name: "霓虹叛逆 (Neon Rebel)", ability: "將光線實體化為鋒利的刀刃，只要有光的地方，就是它的狩獵場。" },
+            { name: "記憶重組 (Memory Tape)", ability: "能抽取目標的一段記憶並將其「剪輯」。被剪掉的記憶將從世界上徹底消失。" }
+        ];
+
+        const grades = ['A', 'B', 'C', 'D', 'E', 'S'];
+        const gradeValues = { 'A': 5, 'B': 4, 'C': 3, 'D': 2, 'E': 1, 'S': 6 };
+        const labels = ['破壞力', '速度', '射程距離', '持續力', '精密動作性', '成長性'];
+
+        const arrowTrigger = document.getElementById('arrow-trigger');
+        const mainUi = document.getElementById('main-ui');
+        const deathScreen = document.getElementById('death-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const effectLayer = document.getElementById('effect-layer');
+        const flashOverlay = document.getElementById('flash-overlay');
+
+        // 核心點擊事件
+        arrowTrigger.onclick = function() {
+            triggerAwakening();
+        };
+
+        function triggerAwakening() {
+            // 視覺效果：擬聲詞
+            createMenEffect();
+            
+            // 閃光效果
+            flashOverlay.classList.remove('flash-active');
+            void flashOverlay.offsetWidth; // 觸發重繪
+            flashOverlay.classList.add('flash-active');
+
+            // 隨機判定
+            setTimeout(() => {
+                const isWinner = Math.random() > 0.3;
+                if (isWinner) {
+                    showStand();
+                } else {
+                    showDeath();
+                }
+            }, 600);
+        }
+
+        function createMenEffect() {
+            for (let i = 0; i < 8; i++) {
+                const men = document.createElement('div');
+                men.className = 'men-character';
+                men.innerText = 'ゴ';
+                // 以箭頭為中心散開
+                const angle = Math.random() * Math.PI * 2;
+                const dist = 50 + Math.random() * 100;
+                men.style.left = `calc(50% + ${Math.cos(angle) * dist}px)`;
+                men.style.top = `calc(50% + ${Math.sin(angle) * dist}px)`;
+                men.style.animation = `float-up ${0.6 + Math.random() * 0.4}s forwards`;
+                effectLayer.appendChild(men);
+                setTimeout(() => men.remove(), 1000);
+            }
+        }
+
+        function showDeath() {
+            deathScreen.classList.remove('hidden');
+            mainUi.style.opacity = "0";
+            mainUi.style.transform = "scale(0.9)";
+        }
+
+        function showStand() {
+            const stand = stands[Math.floor(Math.random() * stands.length)];
+            const stats = labels.map(() => grades[Math.floor(Math.random() * (grades.length - 1))]); // 隨機 A-E
+            
+            // 有極低機率獲得 S 成長性
+            if(Math.random() > 0.9) stats[5] = 'S';
+
+            document.getElementById('stand-name').innerText = stand.name;
+            document.getElementById('stand-ability').innerText = stand.ability;
+            
+            resultScreen.classList.remove('hidden');
+            mainUi.style.opacity = "0";
+            
+            drawRadar(stats);
+        }
+
+        function drawRadar(stats) {
+            const canvas = document.getElementById('radarChart');
+            const ctx = canvas.getContext('2d');
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = 140;
+            const sides = 6;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 背景圓環/多邊形
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+            ctx.lineWidth = 1;
+            for (let i = 1; i <= 6; i++) {
+                ctx.beginPath();
+                const r = (radius / 6) * i;
+                for (let j = 0; j < sides; j++) {
+                    const angle = (Math.PI * 2 / sides) * j - Math.PI / 2;
+                    const x = centerX + r * Math.cos(angle);
+                    const y = centerY + r * Math.sin(angle);
+                    if (j === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // 標籤文字
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let j = 0; j < sides; j++) {
+                const angle = (Math.PI * 2 / sides) * j - Math.PI / 2;
+                
+                // 標籤名
+                const labelDist = radius + 35;
+                const labelX = centerX + labelDist * Math.cos(angle);
+                const labelY = centerY + labelDist * Math.sin(angle);
+                
+                ctx.font = 'bold 16px Noto Sans TC';
+                ctx.fillStyle = '#db2777';
+                ctx.fillText(labels[j], labelX, labelY - 10);
+                
+                // 評級 A-E
+                ctx.font = '900 20px Noto Sans TC';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(stats[j], labelX, labelY + 15);
+                
+                // 軸線
+                ctx.beginPath();
+                ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+                ctx.moveTo(centerX, centerY);
+                ctx.lineTo(centerX + radius * Math.cos(angle), centerY + radius * Math.sin(angle));
+                ctx.stroke();
+            }
+
+            // 數據繪製
+            ctx.beginPath();
+            ctx.fillStyle = 'rgba(219, 39, 119, 0.4)';
+            ctx.strokeStyle = '#db2777';
+            ctx.lineWidth = 4;
+            ctx.lineJoin = 'round';
+            
+            for (let j = 0; j < sides; j++) {
+                const val = gradeValues[stats[j]] || 1;
+                const r = (radius / 6) * val;
+                const angle = (Math.PI * 2 / sides) * j - Math.PI / 2;
+                const x = centerX + r * Math.cos(angle);
+                const y = centerY + r * Math.sin(angle);
+                if (j === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // 在數據頂點畫小圓點
+            for (let j = 0; j < sides; j++) {
+                const val = gradeValues[stats[j]] || 1;
+                const r = (radius / 6) * val;
+                const angle = (Math.PI * 2 / sides) * j - Math.PI / 2;
+                ctx.beginPath();
+                ctx.fillStyle = '#ffffff';
+                ctx.arc(centerX + r * Math.cos(angle), centerY + r * Math.sin(angle), 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function resetApp() {
+            deathScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            mainUi.style.opacity = "1";
+            mainUi.style.transform = "scale(1)";
+            flashOverlay.classList.remove('flash-active');
+        }
+
+        // 初始化：確保視窗調整時 Canvas 不會跑掉
+        window.addEventListener('resize', () => {
+            if (!resultScreen.classList.contains('hidden')) {
+                // 如果結果頁面開著，重新繪製以適應可能的縮放
+                const currentStats = Array.from({length:6}, () => grades[Math.floor(Math.random()*5)]);
+                // 這裡僅示範，實際上應該存儲當前替身數據
+            }
+        });
+    </script>
+</body>
+</html>
